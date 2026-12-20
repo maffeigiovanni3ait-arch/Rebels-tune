@@ -1,0 +1,8 @@
+#!/bin/bash
+# Rimuove la quarantena dai componenti installati, cosi' Logic puo' caricarli.
+xattr -cr "/Library/Audio/Plug-Ins/Components/REBELS Tune.component" 2>/dev/null || true
+xattr -cr "/Library/Audio/Plug-Ins/VST3/REBELS Tune.vst3" 2>/dev/null || true
+xattr -cr "/Applications/REBELS Tune.app" 2>/dev/null || true
+# Forza Logic a rileggere gli Audio Unit
+killall -9 AudioComponentRegistrar 2>/dev/null || true
+exit 0

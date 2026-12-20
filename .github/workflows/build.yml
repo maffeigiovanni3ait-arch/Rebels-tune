@@ -1,0 +1,76 @@
+name: Build REBELS Tune
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./build-windows.ps1
+      - name: Build (macOS)
+        if: runner.os == 'macOS'
+        run: bash build-macos.sh
+
+      - name: Installer (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install nsis -y --no-progress
+          $rel = "build/RebelsTune_artefacts/Release"
+          New-Item -ItemType Directory -Force stage/VST3, stage/Standalone | Out-Null
+          Copy-Item -Recurse -Force "$rel/VST3/REBELS Tune.vst3" stage/VST3/
+          Copy-Item -Force "$rel/Standalone/REBELS Tune.exe" stage/Standalone/
+          & "C:\Program Files (x86)\NSIS\makensis.exe" /DVERSION=0.1.0 installer/windows.nsi
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Move-Item installer/REBELS-Tune-Setup.exe .
+          Compress-Archive -Path "$rel/*" -DestinationPath REBELS-Tune-Windows.zip
+
+      - name: Installer (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          REL=build/RebelsTune_artefacts/Release
+          mkdir -p stage/Library/Audio/Plug-Ins/Components stage/Library/Audio/Plug-Ins/VST3 stage/Applications
+          cp -R "$REL/AU/REBELS Tune.component" stage/Library/Audio/Plug-Ins/Components/
+          cp -R "$REL/VST3/REBELS Tune.vst3" stage/Library/Audio/Plug-Ins/VST3/
+          cp -R "$REL/Standalone/REBELS Tune.app" stage/Applications/
+          chmod +x installer/mac/postinstall
+          pkgbuild --analyze --root stage components.plist
+          python3 - <<'PY'
+          import plistlib
+          p = plistlib.load(open('components.plist','rb'))
+          for e in p:
+              e['BundleIsRelocatable'] = False
+              e['BundleOverwriteAction'] = 'upgrade'
+          plistlib.dump(p, open('components.plist','wb'))
+          PY
+          pkgbuild --root stage --component-plist components.plist \
+            --identifier com.rebelsunderrain.tune.pkg --version 0.1.0 \
+            --install-location / --scripts installer/mac REBELS-Tune.pkg
+          ditto -c -k --keepParent "$REL" REBELS-Tune-macOS.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: REBELS-Tune-${{ runner.os }}
+          path: |
+            REBELS-Tune-Setup.exe
+            REBELS-Tune.pkg
+            REBELS-Tune-*.zip
+          if-no-files-found: error
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            REBELS-Tune-Setup.exe
+            REBELS-Tune.pkg
+            REBELS-Tune-*.zip
